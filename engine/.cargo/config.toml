@@ -1,0 +1,2 @@
+[target.wasm32-wasip1]
+rustflags = ["-C", "link-arg=-zstack-size=196608", "-C", "target-feature=+simd128"]

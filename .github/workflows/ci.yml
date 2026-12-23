@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          targets: wasm32-wasip1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            engine
+            referee
+            wasihost
+
+      - name: Native build
+        working-directory: engine
+        run: cargo build --release
+      - name: Verify against the rules implementation (release)
+        working-directory: engine
+        run: ./target/release/verify 100 4
+      - name: Verify against the rules implementation (debug, with debug_assert)
+        working-directory: engine
+        run: |
+          cargo build --bin verify
+          ./target/debug/verify 20 3
+
+      - name: Build referee
+        working-directory: referee
+        run: cargo build --release
+
+      - name: Build wasihost
+        working-directory: wasihost
+        run: cargo build --release
+      - name: Build WASM
+        working-directory: engine
+        run: |
+          cargo build --release --target wasm32-wasip1 --bin kuroobi
+          ../wasihost/target/release/wasihost target/wasm32-wasip1/release/kuroobi.wasm --strip-zeros ../kuroobi-shogi.wasm
+      - name: Run bench on WASM
+        run: |
+          echo "bench 9" | wasihost/target/release/wasihost kuroobi-shogi.wasm --report 2>&1 | tee bench.txt
+          grep -q "^bench nodes" bench.txt
+          grep -q "^units" bench.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kuroobi-shogi.wasm
+          path: kuroobi-shogi.wasm
+
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check training script syntax
+        run: python3 -m py_compile nnue/train.py
+      - name: Check registration script syntax
+        run: node --check tools/register.mjs
